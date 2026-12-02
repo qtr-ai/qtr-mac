@@ -23,6 +23,7 @@
       "updater.js",
       "promptState.js",
       "flavor.js",
+      "microphone.js",
       "package.json"
     ],
     "mac": {
@@ -44,6 +45,11 @@
         }
       ],
       "hardenedRuntime": true,
+      "entitlements": "build/entitlements.mac.plist",
+      "entitlementsInherit": "build/entitlements.mac.plist",
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "QTR uses the microphone when you dictate with the mic button."
+      },
       "gatekeeperAssess": false,
       "notarize": true
     },
