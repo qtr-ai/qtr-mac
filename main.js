@@ -1,10 +1,11 @@
-const { app, BrowserWindow, Menu, dialog, ipcMain, nativeTheme, shell } = require("electron");
+const { app, BrowserWindow, Menu, dialog, ipcMain, nativeTheme, session, shell, systemPreferences } = require("electron");
 const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
 const { setupUpdates, setFocused, pageReloading, checkForUpdatesNow, isInstallingUpdate, notifyFinishingUpdate } = require("./updater");
 const { RELEASE_NOTES_URL } = require("./promptState");
 const { flavorOf, SERVERS, serverOrigin, readServer, writeServer, signInUrl } = require("./flavor");
+const { decidePermission } = require("./microphone");
 
 const FLAVOR = flavorOf({ pkg: require("./package.json"), env: process.env, packaged: app.isPackaged });
 const IS_DEV = FLAVOR === "dev";
@@ -267,6 +268,10 @@ if (!app.requestSingleInstanceLock()) {
       return;
     }
     nativeTheme.themeSource = "dark";
+    session.defaultSession.setPermissionRequestHandler((contents, permission, callback, details) => {
+      decidePermission({ permission, mediaTypes: details?.mediaTypes, url: contents.getURL(), platform: process.platform, systemPreferences, isAppUrl })
+        .then(callback, () => callback(false));
+    });
     // A packaged app gets its icon from icon.icns; running from source would otherwise show Electron's.
     if (!app.isPackaged) app.dock?.setIcon(path.join(__dirname, "build", IS_DEV ? "icon-dev.png" : "icon.png"));
     buildMenu();
