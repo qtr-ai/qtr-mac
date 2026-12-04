@@ -11,6 +11,10 @@ Google refuses sign-in inside embedded browsers, so "Continue with Google" opens
 
 The web app can also call `window.qtrDesktop.openExternal(url)` to open Google's contacts consent page (`https://accounts.google.com/...` only) in your default browser.
 
+Meeting notes: on macOS 14.2 or later the app hears the call itself. `window.qtrDesktop.systemAudio` is `"loopback"` there, and the app answers the page's share request with the page's own frame and the system audio, so there is no picker and no Screen Recording prompt; macOS asks once for System Audio Recording (`NSAudioCaptureUsageDescription`). `meetingRecording(on)` keeps the Mac from napping while a meeting records.
+
+The menu bar shows the QTR mark with the next item ("Standup • in 1 hr"), and its menu lists today's events, tasks and routines, Start Notetaker, Open QTR, Hide next item and Quit. The desk sends the list with `window.qtrDesktop.tray.setAgenda({ items, notetaker })`; a menu click comes back to the page as a `qtr:tray-action` event. `node scripts/make-tray-icon.js` redraws `build/trayTemplate.png` and its @2x.
+
 ## QTR Dev
 
 QTR Dev is a second app for trying unreleased web builds. It sits beside QTR: its own bundle ID (`ai.qtr.desktop.dev`), Dock name and icon (the mark with a DEV tag), its own data folder (`~/Library/Application Support/QTR Dev`), so it keeps a separate sign-in and both can run at once. It never auto-updates the app itself (rebuild it when the Mac code changes), but it still shows the web update alert and App menu → Check for Updates… checks the web build.

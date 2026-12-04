@@ -1,5 +1,7 @@
 const { contextBridge, ipcRenderer } = require("electron");
 
+const systemAudio = process.argv.find(arg => arg.startsWith("--qtr-system-audio="))?.split("=")[1];
+
 // The web app (app.qtr.ai) looks for window.qtrDesktop and, when it's there, signs in through the default browser.
 contextBridge.exposeInMainWorld("qtrDesktop", {
   isDesktop: true,
@@ -31,4 +33,7 @@ contextBridge.exposeInMainWorld("qtrDesktop", {
     return () => ipcRenderer.removeListener("qtr:check-web", listener);
   },
   webCheckResult: result => ipcRenderer.send("qtr:web-check-result", result),
+  ...(systemAudio ? { systemAudio } : {}),
+  meetingRecording: on => ipcRenderer.send("qtr:meeting-recording", !!on),
+  tray: { setAgenda: agenda => ipcRenderer.send("qtr:tray-agenda", agenda) },
 });

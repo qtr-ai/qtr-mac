@@ -24,6 +24,10 @@
       "promptState.js",
       "flavor.js",
       "microphone.js",
+      "meeting.js",
+      "tray.js",
+      "build/trayTemplate.png",
+      "build/trayTemplate@2x.png",
       "package.json"
     ],
     "mac": {
@@ -48,7 +52,8 @@
       "entitlements": "build/entitlements.mac.plist",
       "entitlementsInherit": "build/entitlements.mac.plist",
       "extendInfo": {
-        "NSMicrophoneUsageDescription": "QTR uses the microphone when you dictate with the mic button."
+        "NSMicrophoneUsageDescription": "QTR uses the microphone when you dictate with the mic button or take meeting notes.",
+        "NSAudioCaptureUsageDescription": "QTR records the other people on your call when you take meeting notes."
       },
       "gatekeeperAssess": false,
       "notarize": true

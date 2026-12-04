@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, dialog, ipcMain, nativeTheme, session, shell, systemPreferences } = require("electron");
+const { app, BrowserWindow, Menu, Tray, desktopCapturer, dialog, ipcMain, nativeImage, nativeTheme, powerSaveBlocker, session, shell, systemPreferences } = require("electron");
 const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
@@ -6,6 +6,8 @@ const { setupUpdates, setFocused, pageReloading, checkForUpdatesNow, isInstallin
 const { RELEASE_NOTES_URL } = require("./promptState");
 const { flavorOf, SERVERS, serverOrigin, readServer, writeServer, signInUrl } = require("./flavor");
 const { decidePermission } = require("./microphone");
+const { displayStreams, systemAudioMode } = require("./meeting");
+const { setupTray } = require("./tray");
 
 const FLAVOR = flavorOf({ pkg: require("./package.json"), env: process.env, packaged: app.isPackaged });
 const IS_DEV = FLAVOR === "dev";
@@ -29,6 +31,7 @@ const APP_ORIGINS = new Set([
 // default browser instead (see startSignIn); this only keeps an older web build's popup from opening a blank tab.
 const AUTH_HOSTS = [/^accounts\.google\.com$/, /^apis\.google\.com$/, /\.firebaseapp\.com$/, /\.web\.app$/];
 const PROTOCOL = IS_DEV ? "qtr-dev" : "qtr";
+const SYSTEM_AUDIO = systemAudioMode(process.platform, process.getSystemVersion());
 const SIGN_IN_TTL_MS = 10 * 60 * 1000;
 
 const stateFile = () => path.join(app.getPath("userData"), "window-state.json");
@@ -49,6 +52,8 @@ const isAuthUrl = url => {
 };
 
 let mainWindow = null;
+let tray = null;
+let recordingBlocker = null;
 let pendingSignIn = null; // { state, expires }
 let queuedUrl = null;
 
@@ -96,7 +101,13 @@ const createWindow = () => {
     titleBarStyle: "hiddenInset",
     trafficLightPosition: { x: 18, y: 16 },
     show: false,
-    webPreferences: { contextIsolation: true, sandbox: true, spellcheck: true, preload: path.join(__dirname, "preload.js") },
+    webPreferences: {
+      contextIsolation: true,
+      sandbox: true,
+      spellcheck: true,
+      preload: path.join(__dirname, "preload.js"),
+      additionalArguments: SYSTEM_AUDIO ? [`--qtr-system-audio=${SYSTEM_AUDIO}`] : [],
+    },
   });
   if (saved.maximized) mainWindow.maximize();
 
@@ -126,7 +137,10 @@ const createWindow = () => {
   // The desk asks before leaving with unsaved changes (beforeunload). Electron cancels silently unless we ask,
   // which made Reload and Quit do nothing.
   mainWindow.webContents.on("did-start-navigation", details => {
-    if (details.isMainFrame && !details.isSameDocument) pageReloading();
+    if (details.isMainFrame && !details.isSameDocument) {
+      pageReloading();
+      setRecording(false);
+    }
   });
 
   mainWindow.webContents.on("will-prevent-unload", event => {
@@ -149,6 +163,37 @@ const createWindow = () => {
 
   mainWindow.loadURL(startUrl());
   if (queuedUrl) { const url = queuedUrl; queuedUrl = null; mainWindow.webContents.once("did-finish-load", () => handleProtocolUrl(url)); }
+};
+
+const showWindow = () => {
+  if (!mainWindow) { createWindow(); return; }
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+};
+
+const trayAction = action => {
+  showWindow();
+  mainWindow?.webContents
+    .executeJavaScript(`window.dispatchEvent(new CustomEvent("qtr:tray-action", { detail: ${JSON.stringify(action)} }))`, true)
+    .catch(() => undefined);
+};
+
+const setRecording = on => {
+  tray?.setRecording(on);
+  if (on && recordingBlocker === null) recordingBlocker = powerSaveBlocker.start("prevent-app-suspension");
+  if (!on && recordingBlocker !== null) {
+    powerSaveBlocker.stop(recordingBlocker);
+    recordingBlocker = null;
+  }
+};
+
+const trayFile = () => path.join(app.getPath("userData"), "tray.json");
+const readTrayHidden = () => {
+  try { return !!JSON.parse(fs.readFileSync(trayFile(), "utf8")).hidden; } catch { return false; }
+};
+const writeTrayHidden = hidden => {
+  try { fs.writeFileSync(trayFile(), JSON.stringify({ hidden })); } catch { return; }
 };
 
 const switchServer = id => {
@@ -249,6 +294,16 @@ ipcMain.handle("qtr:open-external", async (event, url) => {
   await shell.openExternal(parsed.href);
 });
 
+ipcMain.on("qtr:tray-agenda", (event, agenda) => {
+  if (!isAppUrl(event.senderFrame?.url ?? "")) return;
+  tray?.setAgenda(agenda);
+});
+
+ipcMain.on("qtr:meeting-recording", (event, on) => {
+  if (!isAppUrl(event.senderFrame?.url ?? "")) return;
+  setRecording(!!on);
+});
+
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
@@ -272,10 +327,29 @@ if (!app.requestSingleInstanceLock()) {
       decidePermission({ permission, mediaTypes: details?.mediaTypes, url: contents.getURL(), platform: process.platform, systemPreferences, isAppUrl })
         .then(callback, () => callback(false));
     });
+    session.defaultSession.setDisplayMediaRequestHandler((request, callback) => {
+      displayStreams({ request, isAppUrl, mode: SYSTEM_AUDIO, getSources: options => desktopCapturer.getSources(options) })
+        .then(callback, () => callback({}));
+    });
     // A packaged app gets its icon from icon.icns; running from source would otherwise show Electron's.
     if (!app.isPackaged) app.dock?.setIcon(path.join(__dirname, "build", IS_DEV ? "icon-dev.png" : "icon.png"));
     buildMenu();
     createWindow();
+    tray = setupTray({
+      Tray,
+      Menu,
+      nativeImage,
+      platform: process.platform,
+      iconPath: path.join(__dirname, "build", process.platform === "darwin" ? "trayTemplate.png" : "icon.png"),
+      readHidden: readTrayHidden,
+      writeHidden: writeTrayHidden,
+      act: {
+        open: id => trayAction({ type: "open", id }),
+        notetaker: () => trayAction({ type: "notetaker" }),
+        show: showWindow,
+        quit: () => app.quit(),
+      },
+    });
     // QTR Dev is rebuilt by hand, so only the web prompts and the manual web check run there.
     setupUpdates(() => mainWindow, { shellUpdates: !IS_DEV && app.isPackaged });
     app.on("activate", () => {
