@@ -144,13 +144,16 @@ const createWindow = () => {
   });
 
   mainWindow.webContents.on("will-prevent-unload", event => {
+    const recording = recordingBlocker !== null;
     const choice = dialog.showMessageBoxSync(mainWindow, {
       type: "question",
-      buttons: ["Leave", "Stay"],
+      buttons: [recording ? "Stop recording and leave" : "Leave", "Stay"],
       defaultId: 1,
       cancelId: 1,
-      message: "Leave without saving?",
-      detail: "This desk has changes you haven't saved.",
+      message: recording ? "A meeting is recording" : "Leave without saving?",
+      detail: recording
+        ? "Leaving stops it. QTR writes the notes from what it has sent so far, and you can continue the recording later from the meeting."
+        : "This desk has changes you haven't saved.",
     });
     if (choice === 0) event.preventDefault();
   });
