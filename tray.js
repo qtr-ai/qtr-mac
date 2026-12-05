@@ -1,0 +1,116 @@
+const TITLE_CHARS = 24;
+const ROW_CHARS = 40;
+const MAX_ITEMS = 20;
+const TICK_MS = 30_000;
+const START_EARLY_MS = 60_000;
+const START_LATE_MS = 5 * 60_000;
+const RED_DOT = "\u001b[31m●\u001b[0m";
+const KINDS = [["event", "Events"], ["task", "Tasks"], ["routine", "Routines"]];
+
+const clip = (text, max) => (text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text);
+const text = (value, max) => (typeof value === "string" ? value.trim().slice(0, max) : "");
+const instant = value => (typeof value === "string" && Number.isFinite(Date.parse(value)) ? value : null);
+
+const cleanAgenda = raw =>
+  (Array.isArray(raw) ? raw : []).slice(0, MAX_ITEMS).flatMap(item => {
+    const id = text(item?.id, 100);
+    const title = text(item?.title, 200);
+    const kind = KINDS.some(([k]) => k === item?.kind) ? item.kind : null;
+    if (!id || !title || !kind) return [];
+    return [{ id, kind, title, time: text(item.time, 20) || null, startsAt: instant(item.startsAt), endsAt: instant(item.endsAt), joinable: kind === "event" && item.joinable === true }];
+  });
+
+const startOf = item => (item.startsAt ? Date.parse(item.startsAt) : Number.NaN);
+const endOf = item => (item.endsAt ? Date.parse(item.endsAt) : Number.NaN);
+
+const nextItem = (items, now) =>
+  items
+    .filter(i => startOf(i) > now || (startOf(i) <= now && now < endOf(i)))
+    .sort((a, b) => startOf(a) - startOf(b))[0] ?? null;
+
+const startKey = item => `${item.id}@${item.startsAt}`;
+
+const startingNow = (items, now, notified) =>
+  items.filter(i => i.joinable && Number.isFinite(startOf(i)) && now >= startOf(i) - START_EARLY_MS && now <= startOf(i) + START_LATE_MS && !notified.has(startKey(i)));
+
+const whenLabel = (item, now) => {
+  if (startOf(item) <= now) return "now";
+  const minutes = Math.ceil((startOf(item) - now) / 60_000);
+  return minutes < 60 ? `in ${minutes} min` : `in ${Math.round(minutes / 60)} hr`;
+};
+
+const trayTitle = ({ items, recording, hidden }, now) => {
+  if (recording) return `${RED_DOT} Recording`;
+  if (hidden) return "";
+  const next = nextItem(items, now);
+  return next ? `${clip(next.title, TITLE_CHARS)} • ${whenLabel(next, now)}` : "";
+};
+
+const plain = title => title.replace(/\u001b\[\d+m/g, "");
+
+const trayMenu = ({ items, recording, hidden, notetaker }, act) => {
+  const rows = KINDS.flatMap(([kind, heading]) => {
+    const mine = items.filter(i => i.kind === kind);
+    if (!mine.length) return [];
+    return [
+      { label: heading, enabled: false },
+      ...mine.map(i => ({ label: i.time ? `${i.time}   ${clip(i.title, ROW_CHARS)}` : clip(i.title, ROW_CHARS), click: () => act.open(i.id) })),
+    ];
+  });
+  return [
+    ...(rows.length ? rows : [{ label: "Nothing else today", enabled: false }]),
+    { type: "separator" },
+    ...(notetaker || recording ? [{ label: recording ? "Open Notetaker" : "Start Notetaker", click: act.notetaker }] : []),
+    { label: "Open QTR", click: act.show },
+    { label: "Hide next item", type: "checkbox", checked: hidden, click: act.toggleHidden },
+    { type: "separator" },
+    { label: "Quit QTR", click: act.quit },
+  ];
+};
+
+const setupTray = ({ Tray, Menu, nativeImage, iconPath, platform, readHidden, writeHidden, act, now = Date.now }) => {
+  const state = { items: [], notetaker: false, recording: false, hidden: readHidden() };
+  const notified = new Set();
+  const image = nativeImage.createFromPath(iconPath);
+  if (platform === "darwin") image.setTemplateImage(true);
+  const tray = new Tray(platform === "darwin" ? image : image.resize({ width: 16, height: 16 }));
+  const toggleHidden = () => {
+    state.hidden = !state.hidden;
+    writeHidden(state.hidden);
+    render();
+  };
+  const announce = () => {
+    if (!state.notetaker || state.recording || !act.meetingStarting) return;
+    for (const item of startingNow(state.items, now(), notified)) {
+      notified.add(startKey(item));
+      act.meetingStarting(item);
+    }
+  };
+  const render = () => {
+    announce();
+    const title = trayTitle(state, now());
+    if (platform === "darwin") tray.setTitle(title);
+    tray.setToolTip(plain(title) || "QTR");
+    tray.setContextMenu(Menu.buildFromTemplate(trayMenu(state, { ...act, toggleHidden })));
+  };
+  render();
+  const timer = setInterval(render, TICK_MS);
+  return {
+    setAgenda: raw => {
+      state.items = cleanAgenda(raw?.items);
+      state.notetaker = raw?.notetaker === true;
+      render();
+    },
+    setRecording: on => {
+      if (state.recording === !!on) return;
+      state.recording = !!on;
+      render();
+    },
+    destroy: () => {
+      clearInterval(timer);
+      tray.destroy();
+    },
+  };
+};
+
+module.exports = { cleanAgenda, nextItem, startingNow, startKey, whenLabel, trayTitle, trayMenu, setupTray };
