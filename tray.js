@@ -2,6 +2,8 @@ const TITLE_CHARS = 24;
 const ROW_CHARS = 40;
 const MAX_ITEMS = 20;
 const TICK_MS = 30_000;
+const START_EARLY_MS = 60_000;
+const START_LATE_MS = 5 * 60_000;
 const RED_DOT = "\u001b[31m●\u001b[0m";
 const KINDS = [["event", "Events"], ["task", "Tasks"], ["routine", "Routines"]];
 
@@ -15,7 +17,7 @@ const cleanAgenda = raw =>
     const title = text(item?.title, 200);
     const kind = KINDS.some(([k]) => k === item?.kind) ? item.kind : null;
     if (!id || !title || !kind) return [];
-    return [{ id, kind, title, time: text(item.time, 20) || null, startsAt: instant(item.startsAt), endsAt: instant(item.endsAt) }];
+    return [{ id, kind, title, time: text(item.time, 20) || null, startsAt: instant(item.startsAt), endsAt: instant(item.endsAt), joinable: kind === "event" && item.joinable === true }];
   });
 
 const startOf = item => (item.startsAt ? Date.parse(item.startsAt) : Number.NaN);
@@ -25,6 +27,11 @@ const nextItem = (items, now) =>
   items
     .filter(i => startOf(i) > now || (startOf(i) <= now && now < endOf(i)))
     .sort((a, b) => startOf(a) - startOf(b))[0] ?? null;
+
+const startKey = item => `${item.id}@${item.startsAt}`;
+
+const startingNow = (items, now, notified) =>
+  items.filter(i => i.joinable && Number.isFinite(startOf(i)) && now >= startOf(i) - START_EARLY_MS && now <= startOf(i) + START_LATE_MS && !notified.has(startKey(i)));
 
 const whenLabel = (item, now) => {
   if (startOf(item) <= now) return "now";
@@ -63,6 +70,7 @@ const trayMenu = ({ items, recording, hidden, notetaker }, act) => {
 
 const setupTray = ({ Tray, Menu, nativeImage, iconPath, platform, readHidden, writeHidden, act, now = Date.now }) => {
   const state = { items: [], notetaker: false, recording: false, hidden: readHidden() };
+  const notified = new Set();
   const image = nativeImage.createFromPath(iconPath);
   if (platform === "darwin") image.setTemplateImage(true);
   const tray = new Tray(platform === "darwin" ? image : image.resize({ width: 16, height: 16 }));
@@ -71,7 +79,15 @@ const setupTray = ({ Tray, Menu, nativeImage, iconPath, platform, readHidden, wr
     writeHidden(state.hidden);
     render();
   };
+  const announce = () => {
+    if (!state.notetaker || state.recording || !act.meetingStarting) return;
+    for (const item of startingNow(state.items, now(), notified)) {
+      notified.add(startKey(item));
+      act.meetingStarting(item);
+    }
+  };
   const render = () => {
+    announce();
     const title = trayTitle(state, now());
     if (platform === "darwin") tray.setTitle(title);
     tray.setToolTip(plain(title) || "QTR");
@@ -97,4 +113,4 @@ const setupTray = ({ Tray, Menu, nativeImage, iconPath, platform, readHidden, wr
   };
 };
 
-module.exports = { cleanAgenda, nextItem, whenLabel, trayTitle, trayMenu, setupTray };
+module.exports = { cleanAgenda, nextItem, startingNow, startKey, whenLabel, trayTitle, trayMenu, setupTray };

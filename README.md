@@ -13,7 +13,7 @@ The web app can also call `window.qtrDesktop.openExternal(url)` to open Google's
 
 Meeting notes: on macOS 14.2 or later the app hears the call itself. `window.qtrDesktop.systemAudio` is `"loopback"` there, and the app answers the page's share request with the page's own frame and the system audio, so there is no picker and no Screen Recording prompt; macOS asks once for System Audio Recording (`NSAudioCaptureUsageDescription`). `meetingRecording(on)` keeps the Mac from napping while a meeting records.
 
-The menu bar shows the QTR mark with the next item ("Standup • in 1 hr"), and its menu lists today's events, tasks and routines, Start Notetaker, Open QTR, Hide next item and Quit. The desk sends the list with `window.qtrDesktop.tray.setAgenda({ items, notetaker })`; a menu click comes back to the page as a `qtr:tray-action` event. `node scripts/make-tray-icon.js` redraws `build/trayTemplate.png` and its @2x.
+The menu bar shows the QTR mark with the next item ("Standup • in 1 hr"), and its menu lists today's events, tasks and routines, Start Notetaker, Open QTR, Hide next item and Quit. The desk sends the list with `window.qtrDesktop.tray.setAgenda({ items, notetaker })`; a menu click comes back to the page as a `qtr:tray-action` event. `node scripts/make-tray-icon.js` redraws `build/trayTemplate.png` and its @2x. When an event with a join link starts (items marked `joinable`) and the QTR window isn't in front, a notification asks "Launch sync is starting. Record it with QTR?"; Record opens the Meeting notes card on that event and starts recording. It asks once per event, and not while a meeting is recording.
 
 ## QTR Dev
 

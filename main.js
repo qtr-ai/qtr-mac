@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, Tray, desktopCapturer, dialog, ipcMain, nativeImage, nativeTheme, powerSaveBlocker, session, shell, systemPreferences } = require("electron");
+const { app, BrowserWindow, Menu, Notification, Tray, desktopCapturer, dialog, ipcMain, nativeImage, nativeTheme, powerSaveBlocker, session, shell, systemPreferences } = require("electron");
 const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
@@ -349,6 +349,14 @@ if (!app.requestSingleInstanceLock()) {
       act: {
         open: id => trayAction({ type: "open", id }),
         notetaker: () => trayAction({ type: "notetaker" }),
+        meetingStarting: item => {
+          if (!Notification.isSupported() || (mainWindow?.isVisible() && mainWindow.isFocused())) return;
+          const note = new Notification({ title: `${item.title} is starting`, body: "Record it with QTR?", actions: [{ type: "button", text: "Record" }] });
+          const record = () => trayAction({ type: "notetaker", eventId: item.id });
+          note.on("click", record);
+          note.on("action", record);
+          note.show();
+        },
         show: showWindow,
         quit: () => app.quit(),
       },

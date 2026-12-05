@@ -76,3 +76,37 @@ test("setupTray draws a template icon on a Mac and keeps the hidden choice", () 
   assert.equal(calls.title.at(-1), "");
   tray.destroy();
 });
+
+test("only events with a join link count as starting, from a minute before to five minutes after", () => {
+  const { startingNow, startKey } = require("../tray");
+  const call = item({ joinable: true, startsAt: "2026-12-04T09:00:30Z" });
+  assert.deepEqual(startingNow([call, item({ startsAt: "2026-12-04T09:00:30Z" })], NOW, new Set()).map(i => i.title), ["Standup"]);
+  assert.equal(startingNow([call], Date.parse("2026-12-04T08:59:00Z") - 1, new Set()).length, 0);
+  assert.equal(startingNow([call], Date.parse("2026-12-04T09:05:30Z") + 1, new Set()).length, 0);
+  assert.equal(startingNow([call], NOW, new Set([startKey(call)])).length, 0);
+  assert.equal(cleanAgenda([{ ...call, kind: "task" }])[0].joinable, false);
+});
+
+test("a joinable event starting asks once, and not while recording or with the notetaker off", () => {
+  const started = [];
+  let at = Date.parse("2026-12-04T08:59:30Z");
+  class Tray { setTitle() {} setToolTip() {} setContextMenu() {} destroy() {} }
+  const image = { setTemplateImage() {}, resize: () => image };
+  const tray = setupTray({
+    Tray, Menu: { buildFromTemplate: t => t }, nativeImage: { createFromPath: () => image }, iconPath: "trayTemplate.png", platform: "darwin",
+    readHidden: () => false, writeHidden() {}, act: { open() {}, notetaker() {}, show() {}, quit() {}, meetingStarting: i => started.push(i.id) }, now: () => at,
+  });
+  const agenda = { items: [item({ id: "e1", joinable: true, startsAt: "2026-12-04T09:00:00Z" })], notetaker: true };
+  tray.setRecording(true);
+  tray.setAgenda(agenda);
+  assert.deepEqual(started, []);
+  tray.setRecording(false);
+  tray.setAgenda(agenda);
+  tray.setAgenda(agenda);
+  assert.deepEqual(started, ["e1"]);
+  tray.setAgenda({ ...agenda, notetaker: false });
+  at += 60_000;
+  tray.setAgenda({ items: [item({ id: "e2", joinable: true, startsAt: "2026-12-04T09:00:30Z" })], notetaker: false });
+  assert.deepEqual(started, ["e1"]);
+  tray.destroy();
+});
